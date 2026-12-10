@@ -1,0 +1,16 @@
+{"ts":"2026-12-10T02:22:43.010Z","level":"info","msg":"botapi.ready","transport":"hub","bot_id":9005156160,"username":"omnistu_relay_hub_bot","token":"9005156160:****yMWc"}
+{"ts":"2026-12-10T02:22:43.487Z","level":"info","msg":"botapi.poll.start","transport":"hub","username":"omnistu_relay_hub_bot"}
+{"ts":"2026-12-10T02:22:43.488Z","level":"info","msg":"hub.transport.started","transport":"hub","kind":"botapi","label":"Hub Test Bot","address":"@omnistu_relay_hub_bot"}
+{"ts":"2026-12-10T02:22:43.489Z","level":"info","msg":"replay.ready","transport":"replay","inbox":"./data/replay-in.jsonl","outbox":"./data/replay-out.jsonl"}
+{"ts":"2026-12-10T02:22:43.490Z","level":"info","msg":"hub.transport.started","transport":"replay","kind":"replay","label":"Replay feed","address":"replay:replay-in.jsonl"}
+{"ts":"2026-12-10T02:22:43.490Z","level":"info","msg":"hub.ready","control_chat_id":"1085XXXXXX23","delivery_transport":"hub","transports":["hub","replay"]}
+{"ts":"2026-12-10T02:22:49.641Z","level":"info","msg":"hub.inbound","transport":"hub","chat_id":-100XXXXXXXXXX,"chat_type":"supergroup","from":"AA","message_id":3,"reply_to":null,"chars":50,"control_chat":false}
+{"ts":"2026-12-10T02:22:50.307Z","level":"info","msg":"hub.relayed","ref":"cjnu2","transport":"hub","chat_id":-100XXXXXXXXXX,"control_message_id":4,"chars":50}
+{"ts":"2026-12-10T02:23:01.478Z","level":"info","msg":"hub.inbound","transport":"hub","chat_id":1085XXXXXX23,"chat_type":"private","from":"AA","message_id":5,"reply_to":4,"chars":45,"control_chat":true}
+{"ts":"2026-12-10T02:23:02.622Z","level":"info","msg":"hub.routed","ref":"cjnu2","transport":"hub","chat_id":-100XXXXXXXXXX,"message_id":4,"chars":45}
+{"ts":"2026-12-10T02:23:11.498Z","level":"info","msg":"hub.inbound","transport":"replay","chat_id":777000,"chat_type":"private","from":"Replay User","message_id":1,"reply_to":null,"chars":45,"control_chat":false}
+{"ts":"2026-12-10T02:23:12.169Z","level":"info","msg":"hub.relayed","ref":"t8qr5","transport":"replay","chat_id":777000,"control_message_id":7,"chars":45}
+{"ts":"2026-12-10T02:23:20.478Z","level":"info","msg":"hub.inbound","transport":"hub","chat_id":1085XXXXXX23,"chat_type":"private","from":"AA","message_id":8,"reply_to":7,"chars":36,"control_chat":true}
+{"ts":"2026-12-10T02:23:20.478Z","level":"info","msg":"replay.sent","transport":"replay","chat_id":777000,"chars":36}
+{"ts":"2026-12-10T02:23:20.479Z","level":"info","msg":"hub.routed","ref":"t8qr5","transport":"replay","chat_id":777000,"message_id":2,"chars":36}
+{"ts":"2026-12-10T02:23:25.611Z","level":"info","msg":"hub.shutdown","reason":"sigterm"}

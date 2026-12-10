@@ -1,0 +1,12 @@
+{
+  "name": "tg-relay-hub",
+  "version": "0.1.0",
+  "description": "One control service that relays messages from several Telegram transports (bot tokens now, user-account MTProto later) to a single control chat and routes replies back through the source account.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,204 @@
+import { newRef } from './store.js';
+
+export const HELP_TEXT = [
+  'Control hub',
+  '',
+  'Reply to any relayed message and your answer goes back through the account it came from.',
+  '/to <ref> <text>       answer a specific relayed message by its ref',
+  '/to <transport> <text>  answer the latest chat seen on that transport',
+  '/list                  open relay links',
+  '/help                  this message',
+].join('\n');
+
+/**
+ * The hub is transport-agnostic. It knows two chat ids: the control chat (where
+ * everything lands and where replies are typed) and, per relayed message, the
+ * origin chat. Transports only move messages.
+ */
+export class Hub {
+  constructor({ config, transports, store, log }) {
+    this.config = config;
+    this.transports = transports;
+    this.store = store;
+    this.log = log;
+    this.delivery = transports.get(config.deliveryTransport);
+    if (!this.delivery) throw new Error(`delivery transport ${config.deliveryTransport} is not configured`);
+    this.controlChatId = String(config.controlChatId);
+  }
+
+  async start() {
+    for (const [id, transport] of this.transports) {
+      await transport.start((msg) => {
+        Promise.resolve(this.ingest(id, msg)).catch((error) => {
+          this.log.error('hub.ingest.error', { transport: id, error: String(error.message || error) });
+        });
+      });
+      this.log.info('hub.transport.started', {
+        transport: id,
+        kind: transport.kind,
+        label: transport.label,
+        address: transport.address || null,
+      });
+    }
+    this.log.info('hub.ready', {
+      control_chat_id: this.controlChatId,
+      delivery_transport: this.config.deliveryTransport,
+      transports: [...this.transports.keys()],
+    });
+  }
+
+  async stop() {
+    for (const transport of this.transports.values()) {
+      try {
+        await transport.stop();
+      } catch (error) {
+        this.log.warn('hub.transport.stop.error', { transport: transport.id, error: String(error.message || error) });
+      }
+    }
+  }
+
+  async ingest(transportId, msg) {
+    if (!msg || msg.chatId === undefined || msg.chatId === null) return;
+    if (msg.fromIsBot) {
+      this.log.debug('hub.skip.bot_author', { transport: transportId, chat_id: msg.chatId });
+      return;
+    }
+    if (msg.isService) {
+      this.log.debug('hub.skip.service_message', { transport: transportId, chat_id: msg.chatId });
+      return;
+    }
+    const text = String(msg.text || '').trim();
+    const isControl = String(msg.chatId) === this.controlChatId;
+    this.log.info('hub.inbound', {
+      transport: transportId,
+      chat_id: msg.chatId,
+      chat_type: msg.chatType,
+      from: msg.fromName,
+      message_id: msg.messageId,
+      reply_to: msg.replyToId ?? null,
+      chars: text.length,
+      control_chat: isControl,
+    });
+    if (isControl) return this.#handleControl(transportId, msg, text);
+    return this.#relayToControl(transportId, msg, text);
+  }
+
+  async #relayToControl(transportId, msg, text) {
+    const transport = this.transports.get(transportId);
+    const ref = this.#uniqueRef();
+    const body = [
+      `in: ${transport.label} | ${msg.chatTitle}`,
+      `${msg.fromName}: ${text || '(no text)'}`,
+      '',
+      `reply to this message, or /to ${ref} <text>`,
+    ].join('\n');
+
+    const sent = await this.delivery.send(this.controlChatId, body);
+    if (!sent || !sent.messageId) {
+      this.log.error('hub.relay.no_message_id', { transport: transportId, ref });
+      return;
+    }
+    const record = this.store.add({
+      ref,
+      transportId,
+      chatId: msg.chatId,
+      chatTitle: msg.chatTitle,
+      chatType: msg.chatType,
+      fromName: msg.fromName,
+      sourceMessageId: msg.messageId,
+      controlMessageId: sent.messageId,
+    });
+    this.log.info('hub.relayed', {
+      ref: record.ref,
+      transport: transportId,
+      chat_id: msg.chatId,
+      control_message_id: sent.messageId,
+      chars: text.length,
+    });
+  }
+
+  async #handleControl(transportId, msg, text) {
+    if (text.startsWith('/')) return this.#command(transportId, msg, text);
+
+    if (msg.replyToId) {
+      const record = this.store.byControlId(msg.replyToId);
+      if (!record) {
+        await this.delivery.send(this.controlChatId, 'That message is not a relay link I still hold (it may have expired). Reply to a newer relayed message, or use /to <transport> <text>.', { replyTo: msg.messageId });
+        return;
+      }
+      if (!text) {
+        await this.delivery.send(this.controlChatId, 'Nothing to send: reply with text.', { replyTo: msg.messageId });
+        return;
+      }
+      return this.#route(record, text, msg.messageId);
+    }
+
+    await this.delivery.send(this.controlChatId, HELP_TEXT, { replyTo: msg.messageId });
+  }
+
+  async #command(transportId, msg, text) {
+    const [head, ...rest] = text.split(/\s+/);
+    const command = head.toLowerCase().split('@')[0];
+    const args = rest.join(' ').trim();
+
+    if (command === '/help' || command === '/start') {
+      await this.delivery.send(this.controlChatId, HELP_TEXT, { replyTo: msg.messageId });
+      return;
+    }
+
+    if (command === '/list') {
+      const rows = this.store.list(10).map((r) => `${r.ref}  ${r.transportId}  ${r.chatTitle}  ${r.fromName}`);
+      await this.delivery.send(this.controlChatId, rows.length ? `Open relay links:\n${rows.join('\n')}` : 'No open relay links.', { replyTo: msg.messageId });
+      return;
+    }
+
+    if (command === '/to') {
+      const [target, ...remainder] = args.split(/\s+/);
+      const body = remainder.join(' ').trim();
+      if (!target || !body) {
+        await this.delivery.send(this.controlChatId, 'Usage: /to <ref|transport> <text>', { replyTo: msg.messageId });
+        return;
+      }
+      let record = this.store.byRef(target);
+      if (!record) record = this.store.latestForTransport(target);
+      if (!record) {
+        await this.delivery.send(this.controlChatId, `No relay link for "${target}". Use /list to see open refs.`, { replyTo: msg.messageId });
+        return;
+      }
+      return this.#route(record, body, msg.messageId);
+    }
+
+    await this.delivery.send(this.controlChatId, `Unknown command ${command}.\n\n${HELP_TEXT}`, { replyTo: msg.messageId });
+  }
+
+  async #route(record, text, controlMessageId) {
+    const transport = this.transports.get(record.transportId);
+    if (!transport) {
+      this.log.error('hub.route.missing_transport', { ref: record.ref, transport: record.transportId });
+      await this.delivery.send(this.controlChatId, `Cannot send: transport ${record.transportId} is not configured.`, { replyTo: controlMessageId });
+      return;
+    }
+    try {
+      const sent = await transport.send(record.chatId, text);
+      this.log.info('hub.routed', {
+        ref: record.ref,
+        transport: record.transportId,
+        chat_id: record.chatId,
+        message_id: sent ? sent.messageId : null,
+        chars: text.length,
+      });
+      await this.delivery.send(this.controlChatId, `sent to ${record.chatTitle} via ${transport.label}`, { replyTo: controlMessageId });
+    } catch (error) {
+      this.log.error('hub.route.error', { ref: record.ref, transport: record.transportId, error: String(error.message || error) });
+      await this.delivery.send(this.controlChatId, `send failed via ${transport.label}: ${String(error.message || error).slice(0, 200)}`, { replyTo: controlMessageId });
+    }
+  }
+
+  #uniqueRef() {
+    for (let i = 0; i < 20; i += 1) {
+      const ref = newRef();
+      if (!this.store.byRef(ref)) return ref;
+    }
+    return newRef(8);
+  }
+}

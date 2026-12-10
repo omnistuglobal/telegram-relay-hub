@@ -1,0 +1,40 @@
+name: relay-hub-poller
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: relay-hub
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Relay links must survive between runs, otherwise a reply cannot be
+      # matched to the message it answers.
+      - name: Restore relay links
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: relays-${{ github.run_id }}
+          restore-keys: relays-
+
+      - name: Poll Telegram for nine minutes
+        env:
+          HUB_BOT_TOKEN: ${{ secrets.HUB_BOT_TOKEN }}
+          SECOND_BOT_TOKEN: ${{ secrets.SECOND_BOT_TOKEN }}
+          CONTROL_CHAT_ID: ${{ secrets.CONTROL_CHAT_ID }}
+          MAX_RUNTIME_SECONDS: '540'
+          STORE_PATH: data/relays.json
+        run: |
+          mkdir -p data
+          node src/index.js

@@ -1,0 +1,31 @@
+{
+  "controlChatId": 123456789,
+  "deliveryTransport": "hub",
+  "logLevel": "info",
+  "logFile": "./logs/hub.jsonl",
+  "storePath": "./data/relays.json",
+  "server": { "enabled": false, "port": 8080 },
+  "transports": [
+    {
+      "id": "hub",
+      "kind": "botapi",
+      "label": "Control bot",
+      "mode": "poll",
+      "token": "env:HUB_BOT_TOKEN"
+    },
+    {
+      "id": "second",
+      "kind": "botapi",
+      "label": "Second bot",
+      "mode": "poll",
+      "token": "env:SECOND_BOT_TOKEN"
+    },
+    {
+      "id": "replay",
+      "kind": "replay",
+      "label": "Replay feed",
+      "inbox": "./data/replay-in.jsonl",
+      "outbox": "./data/replay-out.jsonl"
+    }
+  ]
+}
