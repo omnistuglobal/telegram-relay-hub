@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      runtime_seconds:
+        description: 'How long the poller should run'
+        required: false
+        default: '540'
 
 concurrency:
   group: relay-hub
@@ -33,7 +38,7 @@ jobs:
           HUB_BOT_TOKEN: ${{ secrets.HUB_BOT_TOKEN }}
           SECOND_BOT_TOKEN: ${{ secrets.SECOND_BOT_TOKEN }}
           CONTROL_CHAT_ID: ${{ secrets.CONTROL_CHAT_ID }}
-          MAX_RUNTIME_SECONDS: '540'
+          MAX_RUNTIME_SECONDS: ${{ github.event.inputs.runtime_seconds || '540' }}
           STORE_PATH: data/relays.json
         run: |
           mkdir -p data
