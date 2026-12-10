@@ -39,3 +39,17 @@ A "replay" transport was already listed in config.json. One JSON line appended t
 ```
 
 Both directions and the second transport ran in one continuous process, with no code change between them.
+
+## Free deployment (GitHub Actions), dispatch run
+
+Run 48456156339, `workflow_dispatch`, conclusion success. Job log:
+
+```
+02:24:40  hub.max_runtime seconds=50
+02:24:40  botapi.ready  transport=hub bot_id=9005156160 username=omnistu_relay_hub_bot token=9005156160:****yMWc
+02:24:41  botapi.poll.start
+02:24:41  hub.ready control_chat_id=*** delivery_transport=hub transports=["hub"]
+02:25:30  hub.shutdown reason=max-runtime
+```
+
+It booted on GitHub's runner, authenticated to Telegram with the repo secret, started long polling, and exited cleanly at the runtime limit. Secrets are masked in the log by GitHub.

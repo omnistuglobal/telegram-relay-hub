@@ -10,7 +10,7 @@ import { FakeTransport } from './fake.js';
 
 const CONTROL = 999;
 
-function build({ transports: extra = [] } = {}) {
+function build({ transports: extra = [], limits = undefined } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
   const log = { debug() {}, info() {}, warn() {}, error() {} };
   const control = new FakeTransport('control');
@@ -19,7 +19,7 @@ function build({ transports: extra = [] } = {}) {
   const transports = new Map([['control', control], ['first', first], ['second', second]]);
   for (const transport of extra) transports.set(transport.id, transport);
   const store = new RelayStore(path.join(dir, 'relays.json'));
-  const config = { controlChatId: CONTROL, deliveryTransport: 'control' };
+  const config = { controlChatId: CONTROL, deliveryTransport: 'control', ...(limits ? { limits } : {}) };
   const hub = new Hub({ config, transports, store, log });
   return { hub, store, control, first, second, transports, dir };
 }
@@ -142,4 +142,31 @@ test('group service messages are not relayed as noise', async () => {
   await hub.start();
   await first.push({ chatId: -100123, chatType: 'supergroup', text: '', isService: true });
   assert.equal(control.sent.length, 0);
+});
+
+test('a noisy source is rate limited instead of flooding the control chat', async () => {
+  const { hub, control, first } = build({ limits: { perSourcePerMinute: 2 } });
+  await hub.start();
+  await first.push({ chatId: 42, text: 'one' });
+  await first.push({ chatId: 42, text: 'two' });
+  await first.push({ chatId: 42, text: 'three' });
+  assert.equal(control.sent.length, 2);
+});
+
+test('the rate limit is per source, so one loud chat does not silence another', async () => {
+  const { hub, control, first, second } = build({ limits: { perSourcePerMinute: 1 } });
+  await hub.start();
+  await first.push({ chatId: 42, text: 'one' });
+  await first.push({ chatId: 42, text: 'two' });
+  await second.push({ chatId: 7, text: 'from the other transport' });
+  assert.equal(control.sent.length, 2);
+  assert.match(control.sent[1].text, /from the other transport/);
+});
+
+test('an over-long message is cut and the cut is marked', async () => {
+  const { hub, control, first } = build({ limits: { maxMessageChars: 10 } });
+  await hub.start();
+  await first.push({ chatId: 42, text: 'x'.repeat(40) });
+  const text = control.sent[0].text;
+  assert.match(text, /\[\.\.\. 30 characters cut by the hub\]/);
 });

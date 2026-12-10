@@ -10,9 +10,9 @@ const log = createLogger({ logFile: process.env.LOG_FILE || config.logFile, leve
 const store = new RelayStore(process.env.STORE_PATH || config.storePath);
 
 const transports = new Map();
-for (const transportConfig of config.transports) {
-  transports.set(transportConfig.id, createTransport(transportConfig, { log }));
-}
+config.transports.forEach((transportConfig, index) => {
+  transports.set(transportConfig.id, createTransport(transportConfig, { log, at: `transports[${index}]` }));
+});
 
 const hub = new Hub({ config, transports, store, log });
 let server = null;

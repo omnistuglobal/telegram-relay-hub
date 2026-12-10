@@ -3,8 +3,16 @@ import { BotApiTransport } from './botapi.js';
 import { ReplayTransport } from './replay.js';
 import { MtprotoTransport } from './mtproto.js';
 
+function secret(ref, at) {
+  try {
+    return resolveSecret(ref);
+  } catch (error) {
+    throw new Error(`${at}: ${error.message}`);
+  }
+}
+
 /** The only place transport kinds are listed. Adding a bot or a replay feed is config-only. */
-export function createTransport(cfg, { log }) {
+export function createTransport(cfg, { log, at = `transport ${cfg.id}` }) {
   switch (cfg.kind) {
     case 'botapi':
       return new BotApiTransport({
@@ -13,7 +21,7 @@ export function createTransport(cfg, { log }) {
         mode: cfg.mode || 'poll',
         apiBase: cfg.apiBase,
         webhookSecret: cfg.webhookSecret,
-        token: resolveSecret(cfg.token),
+        token: secret(cfg.token, `${at}.token`),
         log,
       });
     case 'replay':
@@ -22,9 +30,9 @@ export function createTransport(cfg, { log }) {
       return new MtprotoTransport({
         id: cfg.id,
         label: cfg.label,
-        apiId: cfg.apiId ? resolveSecret(cfg.apiId) : null,
-        apiHash: cfg.apiHash ? resolveSecret(cfg.apiHash) : null,
-        session: cfg.session ? resolveSecret(cfg.session) : null,
+        apiId: cfg.apiId ? secret(cfg.apiId, `${at}.apiId`) : null,
+        apiHash: cfg.apiHash ? secret(cfg.apiHash, `${at}.apiHash`) : null,
+        session: cfg.session ? secret(cfg.session, `${at}.session`) : null,
         allowlist: cfg.allowlist || [],
         log,
       });

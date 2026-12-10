@@ -24,6 +24,8 @@ export class Hub {
     this.delivery = transports.get(config.deliveryTransport);
     if (!this.delivery) throw new Error(`delivery transport ${config.deliveryTransport} is not configured`);
     this.controlChatId = String(config.controlChatId);
+    this.limits = { maxMessageChars: 4000, perSourcePerMinute: 20, perSourcePerHour: 200, ...(config.limits || {}) };
+    this.windows = new Map();
   }
 
   async start() {
@@ -64,7 +66,20 @@ export class Hub {
       return;
     }
     if (msg.isService) {
-      this.log.debug('hub.skip.service_message', { transport: transportId, chat_id: msg.chatId });
+      this.log.info('hub.skip.service_message', { transport: transportId, chat_id: msg.chatId, reason: 'service message, nothing to relay' });
+      return;
+    }
+    const allowance = this.#allow(transportId, msg.chatId);
+    if (!allowance.allowed) {
+      this.log.warn('hub.skip.rate_limited', {
+        transport: transportId,
+        chat_id: msg.chatId,
+        minute_count: allowance.minuteCount,
+        hour_count: allowance.hourCount,
+        per_minute: this.limits.perSourcePerMinute,
+        per_hour: this.limits.perSourcePerHour,
+        reason: 'source over its rate limit, message dropped',
+      });
       return;
     }
     const text = String(msg.text || '').trim();
@@ -83,12 +98,41 @@ export class Hub {
     return this.#relayToControl(transportId, msg, text);
   }
 
+  /** Sliding-window limiter per transport and chat, so one noisy source cannot flood the control chat. */
+  #allow(transportId, chatId) {
+    const key = `${transportId}:${chatId}`;
+    const now = Date.now();
+    let window = this.windows.get(key);
+    if (!window || now - window.hourStart >= 3600e3) {
+      window = { hourStart: now, hourCount: 0, minuteStart: now, minuteCount: 0 };
+    }
+    if (now - window.minuteStart >= 60e3) {
+      window.minuteStart = now;
+      window.minuteCount = 0;
+    }
+    window.minuteCount += 1;
+    window.hourCount += 1;
+    this.windows.set(key, window);
+    return {
+      allowed: window.minuteCount <= this.limits.perSourcePerMinute && window.hourCount <= this.limits.perSourcePerHour,
+      minuteCount: window.minuteCount,
+      hourCount: window.hourCount,
+    };
+  }
+
   async #relayToControl(transportId, msg, text) {
     const transport = this.transports.get(transportId);
     const ref = this.#uniqueRef();
+    let relayed = text;
+    const cap = this.limits.maxMessageChars;
+    if (relayed.length > cap) {
+      const dropped = relayed.length - cap;
+      relayed = `${relayed.slice(0, cap)}\n[... ${dropped} characters cut by the hub]`;
+      this.log.warn('hub.truncate', { transport: transportId, chat_id: msg.chatId, original_chars: text.length, cap });
+    }
     const body = [
       `in: ${transport.label} | ${msg.chatTitle}`,
-      `${msg.fromName}: ${text || '(no text)'}`,
+      `${msg.fromName}: ${relayed || '(no text)'}`,
       '',
       `reply to this message, or /to ${ref} <text>`,
     ].join('\n');

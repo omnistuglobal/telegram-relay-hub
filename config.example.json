@@ -4,6 +4,7 @@
   "logLevel": "info",
   "logFile": "./logs/hub.jsonl",
   "storePath": "./data/relays.json",
+  "limits": { "maxMessageChars": 4000, "perSourcePerMinute": 20, "perSourcePerHour": 200 },
   "server": { "enabled": false, "port": 8080 },
   "transports": [
     {

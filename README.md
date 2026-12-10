@@ -102,6 +102,17 @@ curl -F "url=https://YOUR-HOST/webhook/hub?secret=YOUR_SECRET" \
 
 One bot cannot use polling and a webhook at the same time, so pick one mode per transport.
 
+## Guard rails
+
+```json
+"limits": { "maxMessageChars": 4000, "perSourcePerMinute": 20, "perSourcePerHour": 200 }
+```
+
+- A source over its limit is dropped, not queued, and the log line `hub.skip.rate_limited` names the transport, the chat and both counts.
+- A message longer than `maxMessageChars` is cut, with `[... N characters cut by the hub]` left in the text and `hub.truncate` in the log.
+- Every skip writes one log line: `hub.skip.bot_author`, `hub.skip.service_message`, `hub.skip.rate_limited`.
+- A config mistake names the field, for example `transports[1].token is required for kind "botapi": use "env:NAME" or "file:/path", never the token itself`.
+
 ## Rules built in
 
 - The hub never calls `setWebhook`. At start it reads `getWebhookInfo` and refuses to poll a bot that already has a webhook, so it cannot take updates away from whatever else owns that bot.
@@ -132,5 +143,7 @@ Running as a real account instead of a bot needs three things from the account o
 1. `api_id` and `api_hash` from my.telegram.org.
 2. One login: the phone number plus the code Telegram sends. That step belongs to the owner. Nobody should do it for them.
 3. An allowlist of chat ids the transport may read. Without it the hub becomes a mirror of an entire inbox.
+
+The transport answers a start attempt with one line saying exactly that, so nothing silently pretends to work.
 
 The difference matters. A bot writes as a bot, and only to chats that started it. An account writes as the person, in every chat that account is in, and Telegram applies its spam limits and number bans to that account. `src/transports/mtproto.js` holds the transport interface and refuses to start until those three things exist, so switching it on is a deliberate step rather than an accident.
