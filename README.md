@@ -102,6 +102,53 @@ curl -F "url=https://YOUR-HOST/webhook/hub?secret=YOUR_SECRET" \
 
 One bot cannot use polling and a webhook at the same time, so pick one mode per transport.
 
+## Webhook mode on a free host (this is what runs now)
+
+Polling needs a process that stays alive. A webhook needs only an HTTPS endpoint, so it fits a free serverless host with no card. The deployed instance runs on Vercel's free plan at `https://tg-relay-hub.vercel.app`:
+
+| route | what it does |
+| --- | --- |
+| `POST /api/webhook` | receives Telegram updates. Rejects any request whose `X-Telegram-Bot-Api-Secret-Token` header does not match `WEBHOOK_SECRET` |
+| `GET /api/health` | bot id and username from Telegram, webhook url, `pending_update_count`, `last_error_date`, and the last message this warm instance handled |
+
+Same hub core as the poller: same routing, same limits, same config shape. No forked logic.
+
+### Stateless reply refs
+
+A serverless reply arrives in a different process than the message it answers, so a local link table would be empty. Instead the ref in the footer carries the origin itself: one byte of transport index, eight bytes of chat id, and a five byte HMAC, base64url encoded to 19 characters. A reply is routed by reading the footer of the message being replied to, so nothing has to be remembered between invocations. A tampered ref fails the HMAC and the hub says so instead of sending.
+
+```
+reply to this message, or /to AP___xXLhZr9DIywHIY <text>
+```
+
+### Deploy it
+
+```bash
+export VERCEL_TOKEN=...            # account token
+export HUB_BOT_TOKEN=...           # bot token
+export CONTROL_CHAT_ID=...         # your numeric id
+export WEBHOOK_SECRET=$(openssl rand -hex 24)
+export REF_SECRET=$(openssl rand -hex 24)
+python3 scripts/deploy_vercel.py   # creates the project, sets env vars, deploys
+curl -F "url=https://YOUR-PROJECT.vercel.app/api/webhook" \
+     -F "secret_token=$WEBHOOK_SECRET" \
+     -F 'allowed_updates=["message"]' \
+     "https://api.telegram.org/bot$HUB_BOT_TOKEN/setWebhook"
+```
+
+One bot cannot use a webhook and `getUpdates` at the same time, so disable any poller on the same token first. The hub itself refuses to poll a bot that already has a webhook, and never sets one on its own.
+
+Two host notes: a Vercel deployment URL (`*-<hash>-*.vercel.app`) sits behind Vercel Authentication and will 302 Telegram away, so point the webhook at the project alias (`https://YOUR-PROJECT.vercel.app`). And `last_message_at` on the health route only covers the warm instance that handled it, because Telegram exposes no durable delivery timestamp; `pending_update_count` and `last_error_date` are the durable signals.
+
+### Measured latency (real messages, not a local run)
+
+| direction | measured |
+| --- | --- |
+| group message to the control chat | 1.6 s |
+| reply in the control chat back to the group | 1.2 s |
+
+Both numbers include the test driver's own 250 ms polling granularity.
+
 ## Guard rails
 
 ```json

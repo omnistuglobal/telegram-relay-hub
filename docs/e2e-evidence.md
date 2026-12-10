@@ -53,3 +53,50 @@ Run 48456156339, `workflow_dispatch`, conclusion success. Job log:
 ```
 
 It booted on GitHub's runner, authenticated to Telegram with the repo secret, started long polling, and exited cleanly at the runtime limit. Secrets are masked in the log by GitHub.
+
+
+## Free always-on deployment (Vercel webhook), real messages
+
+Bot @omnistu_relay_hub_bot switched from polling to a webhook on Vercel's free plan.
+Endpoint https://tg-relay-hub.vercel.app/api/webhook , secret header enforced.
+
+```
+health: bot_id=9005156160 bot_username=omnistu_relay_hub_bot
+        webhook.url=https://tg-relay-hub.vercel.app/api/webhook pending=0
+
+02:49:37  group message 5 posted as the owner
+02:49:37  relayed copy arrives in the control chat as message 8445, latency 1628 ms
+          text: "in: Control bot | Hub Test Source / AA: Webhook test: deployed hub, one real message. /
+                 reply to this message, or /to AP___xXLhZr9DIywHIY <text>"
+02:49:38  reply sent in the control chat
+02:49:38  lands in the group as message 6 sent by the bot (sender_id 9005156160), latency 1167 ms
+```
+
+The ref `AP___xXLhZr9DIywHIY` is a stateless signed ref: the reply was routed by a
+process that had never seen the original message, reading the origin out of the
+reply payload itself.
+
+Latency includes the test driver polling at 250 ms.
+
+Final clean measurement after the last redeploy, with a unique tag on each message
+so nothing can match an older one:
+
+```
+08:23:13  group message 12 posted
+08:23:14  relayed into the control chat as message 8462, inbound latency 1175 ms
+08:23:15  reply lands in the group as message 13 from bot 9005156160, outbound latency 708 ms
+```
+
+Secret gate, checked against the live endpoint: no secret header returns 403, wrong
+secret returns 403, correct secret returns 200. One transient 403 window during the
+redeploy left Telegram retrying a single update; `pending_update_count` returned to 0
+after the fix and the retried update was delivered.
+
+## What did not happen
+
+- No GitHub Actions cron fire ever appeared. Checked 02:25, 02:31, 02:33, 02:35, 02:38,
+  02:41, 02:47 UTC against a 10 minute schedule. The workflow was valid and active (the
+  dispatch run proves it). The poller workflow was then disabled on purpose, because a
+  webhook and getUpdates cannot coexist on one bot.
+- @omnistubot was never touched: separate bot, own token, no webhook, no code path that
+  reads its token.

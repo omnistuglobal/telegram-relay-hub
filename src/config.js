@@ -91,6 +91,10 @@ export function loadConfig(configPath = process.env.CONFIG_PATH || './config.jso
     fail(`deliveryTransport "${delivery}" does not match any transports[].id (configured: ${[...seen.keys()].join(', ')})`);
   }
 
+  if (raw.stateless && !(raw.refSecret || process.env.REF_SECRET)) {
+    fail('stateless mode needs a refSecret (or the REF_SECRET env var) so reply refs can be signed');
+  }
+
   const limits = { ...DEFAULT_LIMITS, ...(raw.limits || {}) };
   for (const key of Object.keys(DEFAULT_LIMITS)) {
     const value = Number(limits[key]);
@@ -102,6 +106,8 @@ export function loadConfig(configPath = process.env.CONFIG_PATH || './config.jso
     ...raw,
     controlChatId: String(raw.controlChatId),
     deliveryTransport: delivery,
+    stateless: Boolean(raw.stateless),
+    refSecret: raw.refSecret || process.env.REF_SECRET || null,
     limits,
     storePath: raw.storePath || './data/relays.json',
     logLevel: raw.logLevel || 'info',

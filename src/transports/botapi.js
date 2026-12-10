@@ -163,6 +163,7 @@ export function normalize(transportId, raw) {
     fromIsBot: Boolean(from.is_bot),
     messageId: raw.message_id,
     replyToId: raw.reply_to_message ? raw.reply_to_message.message_id : null,
+    replyToText: raw.reply_to_message ? (raw.reply_to_message.text ?? raw.reply_to_message.caption ?? null) : null,
     text: raw.text ?? raw.caption ?? '',
     date: raw.date ?? null,
   };

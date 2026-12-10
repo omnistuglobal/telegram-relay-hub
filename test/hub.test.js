@@ -170,3 +170,61 @@ test('an over-long message is cut and the cut is marked', async () => {
   const text = control.sent[0].text;
   assert.match(text, /\[\.\.\. 30 characters cut by the hub\]/);
 });
+
+test('stateless refs round-trip and reject a forged token', async () => {
+  const { makeRef, parseRef, refFromFooter } = await import('../src/refs.js');
+  const ids = ['control', 'first'];
+  const ref = makeRef('topsecret', 'first', -1001234567890, ids);
+  assert.deepEqual(parseRef('topsecret', ref, ids), { transportId: 'first', chatId: -1001234567890, ref });
+  assert.equal(parseRef('wrong-secret', ref, ids), null);
+  assert.equal(parseRef('topsecret', ref.slice(0, -2) + 'aa', ids), null);
+  assert.equal(refFromFooter(`x\n\nreply to this message, or /to ${ref} <text>`), ref);
+});
+
+test('stateless mode routes a reply with no link table at all', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-stateless-'));
+  const log = { debug() {}, info() {}, warn() {}, error() {} };
+  const control = new FakeTransport('control');
+  const first = new FakeTransport('first');
+  const transports = new Map([['control', control], ['first', first]]);
+  const store = new RelayStore(path.join(dir, 'relays.json'));
+  const hub = new Hub({ config: { controlChatId: CONTROL, deliveryTransport: 'control', stateless: true, refSecret: 's3cret' }, transports, store, log });
+  await hub.start();
+
+  await first.push({ chatId: -100999, chatType: 'supergroup', chatTitle: 'Source', text: 'hello from a group' });
+  const relayed = control.sent[0];
+  assert.equal(store.list().length, 0, 'no link table entries in stateless mode');
+
+  // A fresh process (new hub, empty store) answers using only the reply payload.
+  const control2 = new FakeTransport('control');
+  const first2 = new FakeTransport('first');
+  const hub2 = new Hub({ config: { controlChatId: CONTROL, deliveryTransport: 'control', stateless: true, refSecret: 's3cret' }, transports: new Map([['control', control2], ['first', first2]]), store: new RelayStore(path.join(dir, 'other.json')), log });
+  await hub2.start();
+  await control2.push({ chatId: CONTROL, replyToId: 4242, replyToText: relayed.text, text: 'answer from a cold process' });
+
+  assert.equal(first2.sent.length, 1);
+  assert.equal(first2.sent[0].chatId, -100999);
+  assert.equal(first2.sent[0].text, 'answer from a cold process');
+});
+
+test('stateless mode refuses a reply whose footer ref was tampered with', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-stateless2-'));
+  const log = { debug() {}, info() {}, warn() {}, error() {} };
+  const control = new FakeTransport('control');
+  const first = new FakeTransport('first');
+  const hub = new Hub({ config: { controlChatId: CONTROL, deliveryTransport: 'control', stateless: true, refSecret: 's3cret' }, transports: new Map([['control', control], ['first', first]]), store: new RelayStore(path.join(dir, 'r.json')), log });
+  await hub.start();
+  await control.push({ chatId: CONTROL, replyToId: 1, replyToText: 'reply to this message, or /to AAAAAAAAAAAAAAAAAA <text>', text: 'should not send' });
+  assert.equal(first.sent.length, 0);
+  assert.match(control.sent.at(-1).text, /not a relay link I can read/);
+});
+
+test('stateless mode needs a ref secret', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-stateless3-'));
+  const log = { debug() {}, info() {}, warn() {}, error() {} };
+  const control = new FakeTransport('control');
+  assert.throws(
+    () => new Hub({ config: { controlChatId: CONTROL, deliveryTransport: 'control', stateless: true }, transports: new Map([['control', control]]), store: new RelayStore(path.join(dir, 'r.json')), log }),
+    /stateless mode needs a refSecret/,
+  );
+});

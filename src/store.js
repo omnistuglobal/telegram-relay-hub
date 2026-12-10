@@ -34,10 +34,17 @@ export class RelayStore {
   }
 
   save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.data));
-    fs.renameSync(tmp, this.file);
+    if (this.readOnly) return;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.data));
+      fs.renameSync(tmp, this.file);
+    } catch {
+      // A serverless host may give us a read-only filesystem. Links then live in
+      // memory only, which is exactly why stateless refs exist.
+      this.readOnly = true;
+    }
   }
 
   add(entry) {
